@@ -5,6 +5,8 @@ Output echonet_reg_ef.csv: filename, reg_ef (mean of the per-beat EF, %).
 python echonet_pipeline.py --input-dir DICOM_FOLDER --output-dir OUT_FOLDER \
     --weights deeplabv3_resnet50_random.pt --ef-weights r2plus1d_18_32_2_pretrained.pt
 
+only .dcm files with "4cv" in the name are used, change with --pattern
+name the files e.g. 001_base_4cv.dcm and 001_fu_4cv.dcm, the csv keeps the file name
 run baseline and follow-up together, mean/SD for normalisation is taken over all videos of one run
 """
 

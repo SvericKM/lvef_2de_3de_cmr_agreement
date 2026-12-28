@@ -446,6 +446,43 @@ by_edv_3d <- function(df, B = 10000, seed = 1) {
 }
 
 
+#effect of the volume bias on the rc of lvef
+#cmr volumes are changed with the deming lines of ai and clinician, then lvef and rc again
+volume_bias_rc <- function(df_serial, B = 10000, seed = 1) {
+  ef <- function(edv, esv) 100 * (edv - esv) / edv
+  rc <- function(b, f) 1.96 * sqrt(2) * sqrt(sum((f - b)^2) / (2 * length(b)))
+  vol <- function(x, m, v) c(x[[paste0("base_", m, "_", v)]], x[[paste0("fu_", m, "_", v)]])   #both visits
+  rc_ef <- function(edv, esv) { e <- ef(edv, esv); n <- length(e) / 2; rc(e[1:n], e[n + 1:n]) }
+  f <- function(x) {
+    edv <- vol(x, "cmr", "edv"); esv <- vol(x, "cmr", "esv")
+    g <- function(m) {
+      le <- deming(vol(x, m, "edv"), edv); ls <- deming(vol(x, m, "esv"), esv)
+      c(edv = le, esv = ls,
+        effect = rc_ef(le[[2]] + le[[1]] * edv, ls[[2]] + ls[[1]] * esv) / rc_ef(edv, esv),
+        rc = rc_ef(vol(x, m, "edv"), vol(x, m, "esv")))
+    }
+    a <- g("ai"); h <- g("clin")
+    expected <- a[["effect"]] / h[["effect"]]; observed <- a[["rc"]] / h[["rc"]]
+    c(ai = a, clin = h, ratio_expected = expected, ratio_observed = observed, obs_exp = observed / expected)
+  }
+  set.seed(seed)
+  b <- replicate(B, f(df_serial[sample(nrow(df_serial), replace = TRUE), ]))
+  print(round(cbind(est = f(df_serial), lo = apply(b, 1, quantile, 0.025), hi = apply(b, 1, quantile, 0.975)), 2))
+}
+
+
+#power for a difference between two rc in the same patients (pitman-morgan test)
+#ratio = rc of method 2 / rc of method 1, r = correlation of the changes
+rc_power <- function(n, ratio, r = 0, B = 10000, seed = 1) {
+  set.seed(seed)
+  mean(replicate(B, {
+    a <- rnorm(n); b <- ratio * (r * a + sqrt(1 - r^2) * rnorm(n))
+    cor.test(a + b, a - b)$p.value < 0.05
+  }))
+}
+#rc_power(45, 0.65); rc_power(160, 0.80)
+
+
 var_split <- function(df_serial, B = 10000, seed = 1) {
   d <- df_serial[, c("base_clin_ef", "fu_clin_ef", "base_ai_ef", "fu_ai_ef", "base_cmr_ef", "fu_cmr_ef")]
   s1 <- function(b, f) {
@@ -507,21 +544,26 @@ cutoffs_3d <- function(df, B = 10000, seed = 1) {
   set.seed(seed)
   b <- suppressWarnings(replicate(B, f(d[sample(nrow(d), replace = TRUE), ])))
   print(round(rbind(est = f(d), lo = apply(b, 1, quantile, 0.025), hi = apply(b, 1, quantile, 0.975)), 2))
-  for (thr in c(50, 40)) {
-    ref <- if (thr == 50) d$ref else as.integer(d$lvef_3d < 40)
+  sex_thr <- ifelse(d$sex_male %in% c(1, TRUE, "1", "TRUE"), 51, 53)
+  for (rule in c("<50%", "<51% men, <53% women")) {
+    thr <- if (rule == "<50%") 50 else sex_thr
     ai <- d$lvef_ai < thr; cl <- d$lvef_clin < thr
-    cat("\nthreshold", thr, "% | reduced", sum(ref), "| not reduced", sum(ref == 0), "\n")
+    cat("\n2DE", rule, "| reduced 3DE", sum(d$ref), "| not reduced", sum(d$ref == 0), "\n")
     b <- replicate(B, { i <- sample(nrow(d), replace = TRUE)
-                        c(se_sp(ai[i], ref[i]), se_sp(cl[i], ref[i])) })
-    print(round(rbind(est = c(ai = se_sp(ai, ref), clin = se_sp(cl, ref)),
+                        c(se_sp(ai[i], d$ref[i]), se_sp(cl[i], d$ref[i])) })
+    print(round(rbind(est = c(ai = se_sp(ai, d$ref), clin = se_sp(cl, d$ref)),
                       lo = apply(b, 1, quantile, 0.025), hi = apply(b, 1, quantile, 0.975)), 2))
     for (r in 1:0) {
-      a <- (ai == (r == 1))[ref == r]; h <- (cl == (r == 1))[ref == r]
+      a <- (ai == (r == 1))[d$ref == r]; h <- (cl == (r == 1))[d$ref == r]
+      p <- if (any(a != h)) round(binom.test(sum(a & !h), sum(a != h))$p.value, 3) else NA
       cat(ifelse(r == 1, "reduced", "not reduced"), ": both", sum(a & h), "| AI only", sum(a & !h),
-          "| clinician only", sum(!a & h), "| neither", sum(!a & !h), "| exact McNemar P =",
-          round(binom.test(sum(a & !h), sum(a != h))$p.value, 3), "\n")
+          "| clinician only", sum(!a & h), "| neither", sum(!a & !h), "| exact McNemar P =", p, "\n")
     }
   }
+  #different at <50%, how many are near the 3DE threshold
+  k <- (d$lvef_ai < 50) != (d$lvef_clin < 50)
+  cat("\nclassified differently at <50%:", sum(k), "| within 5 EF units of the 3DE threshold:",
+      sum(abs(d$lvef_3d - sex_thr)[k] <= 5), "\n")
 }
 
 

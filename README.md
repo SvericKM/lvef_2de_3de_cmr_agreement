@@ -27,6 +27,13 @@ python echonet_pipeline.py --input-dir DICOM_FOLDER --output-dir OUT_FOLDER \
     --weights deeplabv3_resnet50_random.pt --ef-weights r2plus1d_18_32_2_pretrained.pt
 ```
 
+The input folder must contain the DICOM files directly (no subfolders). Only files ending in `.dcm` with
+`4cv` in the file name are processed; another name pattern can be set with `--pattern`. We recommend file
+names with study number, visit and view (e.g. `001_base_4cv.dcm`, `001_fu_4cv.dcm`), so that the results
+can be assigned to patient and visit. Baseline and follow-up recordings should be processed in one run,
+because the normalisation uses all videos of the run. The output file `echonet_reg_ef.csv` contains the
+original file name and the EF (%) of each recording.
+
 The software versions are printed at the start of each run.
 
 ## Data frames and variables
@@ -63,8 +70,11 @@ Differences are clinician minus AI, and echocardiography minus reference (3DE or
 | Repeatability coefficient by end-diastolic volume | `rc_by_edv` |
 | Agreement with 3DE by tertile of end-diastolic volume | `by_edv_3d` |
 | Between- and within-patient variance | `var_split` |
+| Effect of the volume bias on the repeatability coefficient of LVEF | `volume_bias_rc` |
+| Detectable difference between two repeatability coefficients | `rc_power` |
 | Disagreement at 10 EF units and at 40% and 50% | `disagreement` |
-| 2DE cutoffs and guideline thresholds against 3DE | `cutoffs_3d` |
+| Classification against 3DE: derived cutoffs, <50%, and <51% (men) / <53% (women), paired counts | `cutoffs_3d` |
+| Blinded expert measurement against 3DE | `icc_agree`, `mae_boot`, `auc_fun` |
 | Agreement by reporting cardiologist | `by_cardiologist` |
 
 Fig. 1 (study design) is a schematic and was not produced with code.
